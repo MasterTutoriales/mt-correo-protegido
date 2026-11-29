@@ -1,5 +1,13 @@
 # MT Correo Protegido
 
+[![Licencia: GPL v3 o posterior](https://img.shields.io/github/license/MasterTutoriales/mt-correo-protegido)](LICENSE)
+[![WordPress 6.3+, probado hasta 7.1](https://img.shields.io/badge/WordPress-6.3%2B%20%C2%B7%20probado%207.1-21759B?logo=wordpress&logoColor=white)](https://wordpress.org/download/)
+[![PHP 7.4+](https://img.shields.io/badge/PHP-7.4%2B-777BB4?logo=php&logoColor=white)](https://www.php.net/supported-versions.php)
+[![Quality Gate (SonarQube Cloud)](https://sonarcloud.io/api/project_badges/measure?project=MasterTutoriales_mt-correo-protegido&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=MasterTutoriales_mt-correo-protegido)
+[![Seguridad (SonarQube Cloud)](https://sonarcloud.io/api/project_badges/measure?project=MasterTutoriales_mt-correo-protegido&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=MasterTutoriales_mt-correo-protegido)
+[![CodeQL](https://github.com/MasterTutoriales/mt-correo-protegido/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/MasterTutoriales/mt-correo-protegido/actions/workflows/github-code-scanning/codeql)
+[![Último cambio](https://img.shields.io/github/last-commit/MasterTutoriales/mt-correo-protegido)](https://github.com/MasterTutoriales/mt-correo-protegido/commits/main)
+
 Plugin de WordPress de [MasterTutoriales](https://mastertutoriales.com). Versión **2.2.2**.
 
 Muestra el correo de contacto solo después de una verificación de Cloudflare Turnstile comprobada en el servidor. Shortcode `[mt_correo]`.
