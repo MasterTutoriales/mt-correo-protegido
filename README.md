@@ -1,0 +1,41 @@
+# MT Correo Protegido
+
+Plugin de WordPress de [MasterTutoriales](https://mastertutoriales.com). Versión **2.2.1**.
+
+Muestra el correo de contacto solo después de una verificación de Cloudflare Turnstile comprobada en el servidor. Shortcode `[mt_correo]`.
+
+Ajustes: **Ajustes › MT Correo Protegido**.
+
+## Revisión de seguridad
+
+El código ha pasado las revisiones de seguridad y calidad con:
+
+- [Plugin Check](https://wordpress.org/plugins/plugin-check/), la herramienta oficial del equipo de plugins de WordPress.org.
+- [JAZ-X Code Inspection](https://wordpress.org/plugins/jaz-x-code-inspection/), inspección estática del código.
+
+Si encuentras un problema de seguridad, lee [SECURITY.md](SECURITY.md).
+
+## Instalar o actualizar
+
+1. Descarga el repositorio (**Code › Download ZIP**), descomprímelo y vuelve a comprimir solo los archivos del plugin dentro de una carpeta `mt-correo-protegido/`.
+2. WordPress › Plugins › Añadir plugin › Subir plugin › elegir el .zip › **«Reemplazar el actual por el subido»**.
+3. Comprueba el sitio y anota el cambio en el registro de MT.
+
+## Reglas del repositorio
+
+- Repositorio **privado**.
+- Nunca subir tokens, contraseñas, claves de API, correos, datos de suscriptores ni archivos `.env`.
+- Cómo contribuir: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licencia
+
+MT Correo Protegido
+Copyright (C) 2026 Angel I. Matos Rivas — https://mastertutoriales.com
+
+Este plugin es software libre: puedes redistribuirlo y/o modificarlo
+bajo los términos de la Licencia Pública General GNU (GPL) publicada
+por la Free Software Foundation, ya sea la versión 3 de la Licencia
+o (a tu elección) cualquier versión posterior.
+
+Se distribuye SIN NINGUNA GARANTÍA. Consulta el archivo
+[LICENSE](LICENSE) para ver el texto completo.
