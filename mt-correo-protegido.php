@@ -1,0 +1,454 @@
+<?php
+/**
+ * Plugin Name:       MT Correo Protegido
+ * Plugin URI:        https://github.com/MasterTutoriales/mt-plugins
+ * Description:       Muestra el correo de contacto solo después de una verificación de Cloudflare Turnstile comprobada en el servidor. Shortcode: [mt_correo]
+ * Version:           2.2.0
+ * Requires at least: 6.3
+ * Requires PHP:      7.4
+ * Author:            MasterTutoriales
+ * Author URI:        https://mastertutoriales.com/
+ * License:           GPL-3.0-or-later
+ * License URI:       https://www.gnu.org/licenses/gpl-3.0.html
+ *
+ * Cómo funciona:
+ *  1. El shortcode [mt_correo] pinta un widget de Turnstile. El correo NO está en la página.
+ *  2. Cuando el visitante supera la verificación, el navegador envía el token a este plugin.
+ *  3. El plugin comprueba el token con Cloudflare usando la clave secreta (en el servidor).
+ *  4. Solo si Cloudflare confirma el token, el plugin devuelve el correo.
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+define( 'MT_CORREO_ACTION', 'mt_correo' );      // Acción de Turnstile: el token solo vale para este uso.
+define( 'MT_CORREO_RATE_MAX', 10 );             // Intentos máximos por dirección IP...
+define( 'MT_CORREO_RATE_WINDOW', 600 );         // ...en este número de segundos.
+define( 'MT_CORREO_SITEVERIFY', 'https://challenges.cloudflare.com/turnstile/v0/siteverify' ); // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- Server-side Turnstile token check: it can only be done on Cloudflare's API (see readme, External services).
+define( 'MT_CORREO_KEY_PATTERN', '/^[A-Za-z0-9_\-]{10,120}$/' );
+
+/* -------------------------------------------------------------------------
+ * Datos de configuración
+ * ---------------------------------------------------------------------- */
+
+/**
+ * Correo configurado, validado. Cadena vacía si no hay un correo válido.
+ */
+function mt_correo_get_email() {
+	$email = sanitize_email( (string) get_option( 'mt_correo_email', '' ) );
+	return is_email( $email ) ? $email : '';
+}
+
+/**
+ * Claves de Turnstile guardadas en este plugin. No depende de ningún otro plugin.
+ * Si falta alguna o no tiene un formato válido, las dos se devuelven vacías.
+ *
+ * @return array{site:string,secret:string}
+ */
+function mt_correo_get_keys() {
+	$site   = trim( (string) get_option( 'mt_correo_sitekey', '' ) );
+	$secret = trim( (string) get_option( 'mt_correo_secret', '' ) );
+
+	if ( ! preg_match( MT_CORREO_KEY_PATTERN, $site ) || ! preg_match( MT_CORREO_KEY_PATTERN, $secret ) ) {
+		return array(
+			'site'   => '',
+			'secret' => '',
+		);
+	}
+
+	return array(
+		'site'   => $site,
+		'secret' => $secret,
+	);
+}
+
+/* -------------------------------------------------------------------------
+ * Activación y desinstalación
+ * ---------------------------------------------------------------------- */
+
+function mt_correo_activate() {
+	// La clave secreta no se carga automáticamente en cada página.
+	add_option( 'mt_correo_email', '' );
+	add_option( 'mt_correo_sitekey', '' );
+	add_option( 'mt_correo_secret', '', '', false );
+	add_option( 'mt_correo_borrar_datos', 0, '', false );
+}
+register_activation_hook( __FILE__, 'mt_correo_activate' );
+
+// La desinstalación está en uninstall.php: solo borra datos si se ha marcado la casilla «Desinstalación».
+
+/* -------------------------------------------------------------------------
+ * Ajustes (solo administradores)
+ * ---------------------------------------------------------------------- */
+
+function mt_correo_sanitize_email_option( $value ) {
+	$value = sanitize_email( trim( (string) $value ) );
+	if ( '' !== $value && ! is_email( $value ) ) {
+		add_settings_error( 'mt_correo', 'mt_correo_email', 'El correo no es válido.' );
+		return (string) get_option( 'mt_correo_email', '' );
+	}
+	return $value;
+}
+
+function mt_correo_sanitize_sitekey_option( $value ) {
+	$value = trim( (string) $value );
+	if ( '' !== $value && ! preg_match( MT_CORREO_KEY_PATTERN, $value ) ) {
+		add_settings_error( 'mt_correo', 'mt_correo_sitekey', 'La Site Key no tiene un formato válido.' );
+		return (string) get_option( 'mt_correo_sitekey', '' );
+	}
+	return $value;
+}
+
+function mt_correo_sanitize_secret_option( $value ) {
+	$value = trim( (string) $value );
+	$old   = (string) get_option( 'mt_correo_secret', '' );
+	if ( '' === $value ) {
+		return $old; // Campo vacío: se conserva la clave guardada.
+	}
+	if ( ! preg_match( MT_CORREO_KEY_PATTERN, $value ) ) {
+		add_settings_error( 'mt_correo', 'mt_correo_secret', 'La Secret Key no tiene un formato válido.' );
+		return $old;
+	}
+	return $value;
+}
+
+function mt_correo_sanitize_checkbox( $value ) {
+	return empty( $value ) ? 0 : 1;
+}
+
+function mt_correo_register_settings() {
+	register_setting(
+		'mt_correo',
+		'mt_correo_email',
+		array(
+			'type'              => 'string',
+			'sanitize_callback' => 'mt_correo_sanitize_email_option',
+			'default'           => '',
+			'show_in_rest'      => false,
+		)
+	);
+	register_setting(
+		'mt_correo',
+		'mt_correo_sitekey',
+		array(
+			'type'              => 'string',
+			'sanitize_callback' => 'mt_correo_sanitize_sitekey_option',
+			'default'           => '',
+			'show_in_rest'      => false,
+		)
+	);
+	register_setting(
+		'mt_correo',
+		'mt_correo_borrar_datos',
+		array(
+			'type'              => 'integer',
+			'sanitize_callback' => 'mt_correo_sanitize_checkbox',
+			'default'           => 0,
+			'show_in_rest'      => false,
+		)
+	);
+	register_setting(
+		'mt_correo',
+		'mt_correo_secret',
+		array(
+			'type'              => 'string',
+			'sanitize_callback' => 'mt_correo_sanitize_secret_option',
+			'default'           => '',
+			'show_in_rest'      => false,
+		)
+	);
+}
+add_action( 'admin_init', 'mt_correo_register_settings' );
+
+function mt_correo_admin_menu() {
+	add_options_page( 'MT Correo Protegido', 'MT Correo Protegido', 'manage_options', 'mt-correo', 'mt_correo_render_settings' );
+}
+add_action( 'admin_menu', 'mt_correo_admin_menu' );
+
+function mt_correo_render_settings() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+	$keys       = mt_correo_get_keys();
+	$has_secret = '' !== trim( (string) get_option( 'mt_correo_secret', '' ) );
+	$estado     = '' !== $keys['site']
+		? 'Claves válidas guardadas.'
+		: 'Faltan claves válidas: el correo no se mostrará.';
+	?>
+	<div class="wrap">
+		<?php mt_correo_marca( 'MT Correo Protegido 2.2.0' ); ?>
+		<h1>MT Correo Protegido</h1>
+		<p>Escribe <code>[mt_correo]</code> en la página donde quieras mostrar el correo. El correo solo se envía al navegador después de que Cloudflare confirme la verificación.</p>
+		<p><strong>Claves de Turnstile:</strong> <?php echo esc_html( $estado ); ?> Se crean en el panel de Cloudflare › Turnstile, con el dominio del sitio.</p>
+		<form method="post" action="options.php">
+			<?php settings_fields( 'mt_correo' ); ?>
+			<table class="form-table" role="presentation">
+				<tr>
+					<th scope="row"><label for="mt_correo_email">Correo que se mostrará</label></th>
+					<td><input type="email" class="regular-text" id="mt_correo_email" name="mt_correo_email" value="<?php echo esc_attr( (string) get_option( 'mt_correo_email', '' ) ); ?>" autocomplete="off"></td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="mt_correo_sitekey">Site Key</label></th>
+					<td>
+						<input type="text" class="regular-text" id="mt_correo_sitekey" name="mt_correo_sitekey" value="<?php echo esc_attr( (string) get_option( 'mt_correo_sitekey', '' ) ); ?>" autocomplete="off">
+						<p class="description">Clave pública: es normal que aparezca en el código de la página.</p>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="mt_correo_secret">Secret Key</label></th>
+					<td>
+						<input type="password" class="regular-text" id="mt_correo_secret" name="mt_correo_secret" value="" autocomplete="new-password">
+						<p class="description"><?php echo esc_html( $has_secret ? 'Hay una clave guardada. Escribe una nueva solo si quieres cambiarla.' : 'No hay ninguna clave propia guardada.' ); ?> Nunca se muestra en pantalla.</p>
+					</td>
+				</tr>
+			</table>
+			<h2 class="title">Desinstalación</h2>
+			<table class="form-table" role="presentation">
+				<tr>
+					<th scope="row">Datos del plugin</th>
+					<td>
+						<label><input type="checkbox" name="mt_correo_borrar_datos" value="1" <?php checked( 1, (int) get_option( 'mt_correo_borrar_datos', 0 ) ); ?>> Al eliminar el plugin, borrar todos sus datos</label>
+						<p class="description">Se borran el correo, las claves de Turnstile (también la secreta) y los contadores de intentos. Desactivar o actualizar el plugin no borra nada. Sin esta casilla, los datos se conservan para una futura reinstalación.</p>
+					</td>
+				</tr>
+			</table>
+			<?php submit_button(); ?>
+		</form>
+	</div>
+	<?php
+}
+
+/* -------------------------------------------------------------------------
+ * Shortcode [mt_correo]
+ * ---------------------------------------------------------------------- */
+
+function mt_correo_shortcode() {
+	$email = mt_correo_get_email();
+	$keys  = mt_correo_get_keys();
+
+	if ( '' === $email || '' === $keys['site'] ) {
+		if ( current_user_can( 'manage_options' ) ) {
+			return '<p><em>' . esc_html( 'MT Correo Protegido: falta configurar el correo o las claves de Turnstile (Ajustes > MT Correo Protegido).' ) . '</em></p>';
+		}
+		return '';
+	}
+
+	mt_correo_enqueue_assets( $keys['site'] );
+
+	// El correo no aparece en este HTML en ningún caso.
+	return '<div class="mt-correo" data-mt-correo="1">'
+		. '<div class="mt-correo-widget"></div>'
+		. '<p class="mt-correo-estado" role="status" aria-live="polite">' . esc_html( 'Completa la verificación para ver nuestro correo.' ) . '</p>'
+		. '<noscript><p>' . esc_html( 'Activa JavaScript para completar la verificación y ver nuestro correo.' ) . '</p></noscript>'
+		. '</div>';
+}
+add_shortcode( 'mt_correo', 'mt_correo_shortcode' );
+
+function mt_correo_enqueue_assets( $sitekey ) {
+	if ( wp_script_is( 'mt-correo-turnstile', 'enqueued' ) ) {
+		return;
+	}
+
+	$config = array(
+		'sitekey'  => $sitekey,
+		'action'   => MT_CORREO_ACTION,
+		'endpoint' => esc_url_raw( rest_url( 'mt-correo/v1/revelar' ) ),
+		'txt'      => array(
+			'comprobando' => 'Comprobando…',
+			'correo'      => 'Correo:',
+			'error'       => 'No se pudo completar la verificación. Recarga la página para intentarlo de nuevo.',
+			'limite'      => 'Demasiados intentos. Espera unos minutos y recarga la página.',
+			'nocarga'     => 'No se pudo cargar la verificación. Desactiva el bloqueador de contenido en esta página y recárgala.',
+		),
+	);
+
+	// Sin número de versión en la URL: Cloudflare pide cargar api.js tal cual.
+	wp_register_script(
+		'mt-correo-turnstile',
+		'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=mtCorreoOnload', // phpcs:ignore PluginCheck.CodeAnalysis.EnqueuedResourceOffloading.OffloadedContent -- Cloudflare requires api.js to be loaded from its own server, unmodified (see readme, External services).
+		array(),
+		null, // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion
+		array(
+			'in_footer' => true,
+			'strategy'  => 'defer',
+		)
+	);
+
+	$json  = wp_json_encode( $config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE );
+	$js    = (string) file_get_contents( __DIR__ . '/mt-correo.js' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+	$boot  = 'window.mtCorreoCfg = ' . $json . ';' . "\n" . $js;
+
+	wp_add_inline_script( 'mt-correo-turnstile', $boot, 'before' );
+	wp_enqueue_script( 'mt-correo-turnstile' );
+}
+
+/* -------------------------------------------------------------------------
+ * Punto de acceso REST: verifica el token y devuelve el correo
+ * ---------------------------------------------------------------------- */
+
+function mt_correo_validate_token( $value ) {
+	if ( ! is_string( $value ) ) {
+		return false;
+	}
+	$len = strlen( $value );
+	// Los tokens de Turnstile tienen como máximo 2048 caracteres ASCII imprimibles.
+	return $len >= 10 && $len <= 2048 && 1 === preg_match( '/^[\x21-\x7E]+$/', $value );
+}
+
+function mt_correo_register_route() {
+	register_rest_route(
+		'mt-correo/v1',
+		'/revelar',
+		array(
+			'methods'             => 'POST',
+			'callback'            => 'mt_correo_rest_revelar',
+			'permission_callback' => '__return_true', // Público a propósito: la protección es el token de Turnstile.
+			'show_in_index'       => false,
+			'args'                => array(
+				'token' => array(
+					'required'          => true,
+					'type'              => 'string',
+					'validate_callback' => 'mt_correo_validate_token',
+				),
+			),
+		)
+	);
+}
+add_action( 'rest_api_init', 'mt_correo_register_route' );
+
+/**
+ * Límite de intentos por dirección IP. No guarda la IP: guarda un hash con sal.
+ */
+function mt_correo_rate_ok() {
+	$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? (string) wp_unslash( $_SERVER['REMOTE_ADDR'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+	if ( false === filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+		$ip = 'desconocida';
+	}
+	$key   = 'mt_correo_rl_' . substr( hash_hmac( 'sha256', $ip, wp_salt( 'nonce' ) ), 0, 32 );
+	$count = (int) get_transient( $key );
+	if ( $count >= MT_CORREO_RATE_MAX ) {
+		return false;
+	}
+	set_transient( $key, $count + 1, MT_CORREO_RATE_WINDOW );
+	return true;
+}
+
+function mt_correo_normalize_host( $host ) {
+	$host = strtolower( trim( (string) $host ) );
+	return 0 === strpos( $host, 'www.' ) ? substr( $host, 4 ) : $host;
+}
+
+function mt_correo_error( $code, $message, $status ) {
+	return new WP_Error( $code, $message, array( 'status' => $status ) );
+}
+
+function mt_correo_rest_revelar( WP_REST_Request $request ) {
+	nocache_headers();
+
+	$email = mt_correo_get_email();
+	$keys  = mt_correo_get_keys();
+	if ( '' === $email || '' === $keys['secret'] ) {
+		return mt_correo_error( 'mt_correo_no_config', 'Servicio no configurado.', 503 );
+	}
+
+	if ( ! mt_correo_rate_ok() ) {
+		return mt_correo_error( 'mt_correo_limite', 'Demasiados intentos.', 429 );
+	}
+
+	$token = (string) $request->get_param( 'token' );
+	if ( ! mt_correo_validate_token( $token ) ) {
+		return mt_correo_error( 'mt_correo_token', 'Verificación no válida.', 400 );
+	}
+
+	$response = wp_remote_post(
+		MT_CORREO_SITEVERIFY,
+		array(
+			'timeout'     => 10,
+			'redirection' => 0,
+			'body'        => array(
+				'secret'   => $keys['secret'],
+				'response' => $token,
+			),
+		)
+	);
+
+	if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+		return mt_correo_error( 'mt_correo_servicio', 'No se pudo comprobar la verificación.', 502 );
+	}
+
+	$data = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+
+	// 1. Cloudflare debe confirmar el token de forma explícita.
+	if ( ! is_array( $data ) || ! isset( $data['success'] ) || true !== $data['success'] ) {
+		return mt_correo_error( 'mt_correo_denegado', 'Verificación no válida.', 403 );
+	}
+
+	// 2. El token debe haberse emitido para este uso, no para otro formulario.
+	if ( ! isset( $data['action'] ) || MT_CORREO_ACTION !== $data['action'] ) {
+		return mt_correo_error( 'mt_correo_denegado', 'Verificación no válida.', 403 );
+	}
+
+	// 3. El token debe haberse resuelto en este sitio.
+	$site_host = mt_correo_normalize_host( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+	if ( ! isset( $data['hostname'] ) || ! is_string( $data['hostname'] ) || mt_correo_normalize_host( $data['hostname'] ) !== $site_host ) {
+		return mt_correo_error( 'mt_correo_denegado', 'Verificación no válida.', 403 );
+	}
+
+	$result = rest_ensure_response( array( 'email' => $email ) );
+	$result->header( 'Cache-Control', 'no-store, max-age=0' );
+	$result->header( 'X-Robots-Tag', 'noindex, nofollow' );
+	return $result;
+}
+
+/* -------------------------------------------------------------------------
+ * Marca de MasterTutoriales: logo y enlaces en la pantalla del plugin
+ * y en la lista de plugins.
+ * ---------------------------------------------------------------------- */
+if ( ! function_exists( 'mt_correo_marca' ) ) {
+	/**
+	 * Cabecera con el logo de MT (icono del sitio), el nombre del plugin y los enlaces.
+	 *
+	 * @param string $plugin Nombre y versión del plugin.
+	 */
+	function mt_correo_marca( $plugin ) {
+		$logo = get_site_icon_url( 80 );
+		?>
+		<div class="mt-marca">
+			<?php if ( $logo ) : ?>
+				<img class="mt-marca__logo" src="<?php echo esc_url( $logo ); ?>" width="40" height="40" alt="">
+			<?php endif; ?>
+			<div class="mt-marca__texto">
+				<strong>MasterTutoriales</strong>
+				<span><?php echo esc_html( $plugin ); ?></span>
+			</div>
+			<nav class="mt-marca__enlaces" aria-label="Enlaces de MasterTutoriales">
+				<a href="https://mastertutoriales.com/" target="_blank" rel="noopener">mastertutoriales.com</a>
+				<a href="https://github.com/MasterTutoriales/mt-plugins" target="_blank" rel="noopener">GitHub</a>
+			</nav>
+		</div>
+		<style>
+			.mt-marca{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:16px 0 8px;padding:12px 16px;background:#fff;border:1px solid #dcdcde;border-left:4px solid #EC0008;border-radius:4px;max-width:1100px;box-sizing:border-box}
+			.mt-marca__logo{border-radius:8px;flex:0 0 auto}
+			.mt-marca__texto{display:flex;flex-direction:column;line-height:1.3}
+			.mt-marca__texto strong{font-size:15px}
+			.mt-marca__texto span{color:#50575e}
+			.mt-marca__enlaces{margin-left:auto;display:flex;gap:16px}
+			.mt-marca__enlaces a{text-decoration:none;font-weight:600}
+		</style>
+		<?php
+	}
+}
+
+add_filter(
+	'plugin_row_meta',
+	function ( $enlaces, $archivo ) {
+		if ( plugin_basename( __FILE__ ) === $archivo ) {
+			$enlaces[] = '<a href="https://mastertutoriales.com/" target="_blank" rel="noopener">MasterTutoriales</a>';
+			$enlaces[] = '<a href="https://github.com/MasterTutoriales/mt-plugins" target="_blank" rel="noopener">GitHub</a>';
+		}
+		return $enlaces;
+	},
+	10,
+	2
+);
