@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Angel I. Matos Rivas <https://mastertutoriales.com>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 (function () {
 	'use strict';
 

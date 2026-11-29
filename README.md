@@ -1,6 +1,6 @@
 # MT Correo Protegido
 
-Plugin de WordPress de [MasterTutoriales](https://mastertutoriales.com). Versión **2.2.1**.
+Plugin de WordPress de [MasterTutoriales](https://mastertutoriales.com). Versión **2.2.2**.
 
 Muestra el correo de contacto solo después de una verificación de Cloudflare Turnstile comprobada en el servidor. Shortcode `[mt_correo]`.
 

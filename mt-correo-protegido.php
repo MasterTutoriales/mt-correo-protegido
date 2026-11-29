@@ -1,21 +1,41 @@
 <?php
 /**
  * Plugin Name:       MT Correo Protegido
- * Plugin URI:        https://github.com/MasterTutoriales/mt-plugins
+ * Plugin URI:        https://github.com/MasterTutoriales/mt-correo-protegido
  * Description:       Muestra el correo de contacto solo después de una verificación de Cloudflare Turnstile comprobada en el servidor. Shortcode: [mt_correo]
- * Version:           2.2.1
+ * Version:           2.2.2
  * Requires at least: 6.3
  * Requires PHP:      7.4
- * Author:            MasterTutoriales
+ * Author:            Angel I. Matos Rivas
  * Author URI:        https://mastertutoriales.com/
  * License:           GPL-3.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-3.0.html
+ * Update URI:        false
  *
  * Cómo funciona:
  *  1. El shortcode [mt_correo] pinta un widget de Turnstile. El correo NO está en la página.
  *  2. Cuando el visitante supera la verificación, el navegador envía el token a este plugin.
  *  3. El plugin comprueba el token con Cloudflare usando la clave secreta (en el servidor).
  *  4. Solo si Cloudflare confirma el token, el plugin devuelve el correo.
+ *
+ * SPDX-FileCopyrightText: 2026 Angel I. Matos Rivas <https://mastertutoriales.com>
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * MT Correo Protegido - Correo de contacto protegido con Cloudflare Turnstile para MasterTutoriales
+ * Copyright (C) 2026 Angel I. Matos Rivas <https://mastertutoriales.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -177,7 +197,7 @@ function mt_correo_render_settings() {
 		: 'Faltan claves válidas: el correo no se mostrará.';
 	?>
 	<div class="wrap">
-		<?php mt_correo_marca( 'MT Correo Protegido 2.2.1' ); ?>
+		<?php mt_correo_marca( 'MT Correo Protegido 2.2.2' ); ?>
 		<h1>MT Correo Protegido</h1>
 		<p>Escribe <code>[mt_correo]</code> en la página donde quieras mostrar el correo. El correo solo se envía al navegador después de que Cloudflare confirme la verificación.</p>
 		<p><strong>Claves de Turnstile:</strong> <?php echo esc_html( $estado ); ?> Se crean en el panel de Cloudflare › Turnstile, con el dominio del sitio.</p>
@@ -424,7 +444,7 @@ if ( ! function_exists( 'mt_correo_marca' ) ) {
 			</div>
 			<nav class="mt-marca__enlaces" aria-label="Enlaces de MasterTutoriales">
 				<a href="https://mastertutoriales.com/" target="_blank" rel="noopener">mastertutoriales.com</a>
-				<a href="https://github.com/MasterTutoriales/mt-plugins" target="_blank" rel="noopener">GitHub</a>
+				<a href="https://github.com/MasterTutoriales/mt-correo-protegido" target="_blank" rel="noopener">GitHub</a>
 			</nav>
 		</div>
 		<style>
@@ -445,7 +465,7 @@ add_filter(
 	function ( $enlaces, $archivo ) {
 		if ( plugin_basename( __FILE__ ) === $archivo ) {
 			$enlaces[] = '<a href="https://mastertutoriales.com/" target="_blank" rel="noopener">MasterTutoriales</a>';
-			$enlaces[] = '<a href="https://github.com/MasterTutoriales/mt-plugins" target="_blank" rel="noopener">GitHub</a>';
+			$enlaces[] = '<a href="https://github.com/MasterTutoriales/mt-correo-protegido" target="_blank" rel="noopener">GitHub</a>';
 		}
 		return $enlaces;
 	},

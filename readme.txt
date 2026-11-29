@@ -3,7 +3,7 @@ Tags: email, turnstile, cloudflare, anti-spam, contact
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.2.1
+Stable tag: 2.2.2
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -46,6 +46,10 @@ To test it: open the contact page in a private window, view the page source and 
 By default, deleting the plugin keeps its settings for a future reinstall. To delete every trace, tick "Al eliminar el plugin, borrar todos sus datos" at the end of the settings page before deleting the plugin. This removes the email address, both Turnstile keys and the attempt counters. Deactivating or updating the plugin never deletes data.
 
 == Changelog ==
+
+= 2.2.2 =
+* Code quality fixes from SonarQube Cloud (no security issues).
+* Full GPL-3.0-or-later notice, SPDX tags, Update URI: false and GitHub links restored.
 
 = 2.2.1 =
 * Accessibility of the settings screen: settings tables are no longer marked as layout tables (SonarQube Cloud: Web:S5258).
