@@ -1,5 +1,5 @@
 === MT Correo Protegido ===
-Tags: email, contact, spam, turnstile, cloudflare
+Tags: email, turnstile, cloudflare, anti-spam, contact
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 7.4
@@ -7,44 +7,60 @@ Stable tag: 2.2.1
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
-Shows the contact email only after a Cloudflare Turnstile check verified on the server, so bots cannot harvest it.
+Shows the contact email address only after a Cloudflare Turnstile check that is verified on the server.
 
 == Description ==
 
-* Shortcode [mt_correo] shows a Cloudflare Turnstile check where the email should appear. The address is not written in the page.
-* After the visitor passes Cloudflare Turnstile, the server verifies the token and only then returns the address.
-* Settings > MT Correo Protegido: email address and Turnstile keys.
+MT Correo Protegido keeps the contact email address out of the page HTML, so that address harvesters cannot collect it. The [mt_correo] shortcode shows a Cloudflare Turnstile widget. When the visitor passes the check, the browser sends the Turnstile token to the site, the site verifies it with Cloudflare using the secret key, and only then returns the address.
+
+Security:
+
+* The email address is never written in the page HTML.
+* The Turnstile token is verified on the server with the secret key.
+* The token must belong to this site and to this use (action "mt_correo").
+* Each token works once and expires after 5 minutes (enforced by Cloudflare).
+* At most 10 attempts every 10 minutes per IP address. The IP address is not stored: only a salted hash is used.
+* The secret key is never shown on the settings screen and never sent to the browser.
+* No dependency on other plugins.
+
+Limits: a program that passes Turnstile the way a person does gets the address. No captcha can prevent that.
 
 == External services ==
 
-This plugin uses Cloudflare Turnstile to tell people from bots.
+This plugin uses Cloudflare Turnstile, a service that checks that the visitor is a person, to protect the email address.
 
-* Service: Cloudflare Turnstile. The browser loads https://challenges.cloudflare.com/turnstile/v0/api.js and the server checks the result at https://challenges.cloudflare.com/turnstile/v0/siteverify
-* When: only on pages with the [mt_correo] shortcode, when the visitor asks to see the email.
-* Data: the browser sends Cloudflare data needed for the check (IP address, browser data); the server sends the Turnstile token and the secret key.
-* Terms: https://www.cloudflare.com/website-terms/
-* Privacy: https://www.cloudflare.com/turnstile-privacy-policy/
+* In the browser: on the page with the [mt_correo] shortcode, the Turnstile script (https://challenges.cloudflare.com/turnstile/v0/api.js) is loaded from Cloudflare. Cloudflare receives the usual browser data, such as IP address, user agent and the page URL, and signals needed to tell people from bots. Cloudflare requires this script to be loaded from its own server, unmodified.
+* On the server: when the visitor passes the check, the site sends the Turnstile token and the secret key to https://challenges.cloudflare.com/turnstile/v0/siteverify to confirm the token. No other data is sent.
+* Service provider: Cloudflare, Inc. Terms: https://www.cloudflare.com/website-terms/ Privacy policy: https://www.cloudflare.com/privacypolicy/
 
 == Installation ==
 
 1. Plugins > Add New > Upload Plugin > choose mt-correo-protegido.zip > Activate.
-2. Settings > MT Correo Protegido: email address, Turnstile site key and secret key.
-3. Add the [mt_correo] shortcode where the email should appear.
+2. Settings > MT Correo Protegido: enter the email address, the Turnstile Site Key and the Secret Key, then save.
+3. On the contact page, add a "Shortcode" block with: [mt_correo]
+
+To test it: open the contact page in a private window, view the page source and search for the address (it must not be there), then pass the check (the address appears).
 
 == Uninstall ==
 
-By default, deleting the plugin keeps its settings. To delete everything, tick "Al eliminar el plugin, borrar todos sus datos" at the end of the settings page and save before deleting the plugin. This removes the email address, the Turnstile keys and the rest of the stored settings. Deactivating or updating the plugin never deletes data.
+By default, deleting the plugin keeps its settings for a future reinstall. To delete every trace, tick "Al eliminar el plugin, borrar todos sus datos" at the end of the settings page before deleting the plugin. This removes the email address, both Turnstile keys and the attempt counters. Deactivating or updating the plugin never deletes data.
 
 == Changelog ==
 
 = 2.2.1 =
-* Full GPL-3.0-or-later notice and SPDX tags in every file; Update URI: false.
-* GitHub links now point to the plugin repository.
+* Accessibility of the settings screen: settings tables are no longer marked as layout tables (SonarQube Cloud: Web:S5258).
 
 = 2.2.0 =
-* New "Desinstalación" setting: optionally delete all data when the plugin is deleted.
-* Readme for Plugin Check.
+* New "Desinstalación" setting: optionally delete all plugin data, including the secret key and the attempt counters, when the plugin is deleted.
+* Readme in English with "Tested up to" and an "External services" section; the two required Cloudflare addresses are documented as intended exceptions for Plugin Check.
 
 = 2.1.0 =
 * MasterTutoriales header (logo, website and GitHub) on the settings screen and links in the plugin list.
 * Licence GPL-3.0-or-later.
+
+= 2.0.0 =
+* Only the plugin's own Turnstile keys are used (no dependency on "Simple Cloudflare Turnstile").
+* Site Key and Secret Key are required.
+
+= 1.0.0 =
+* First version.
