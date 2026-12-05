@@ -5,6 +5,7 @@
 [![PHP 7.4+](https://img.shields.io/badge/PHP-7.4%2B-777BB4?logo=php&logoColor=white)](https://www.php.net/supported-versions.php)
 [![Quality Gate (SonarQube Cloud)](https://sonarcloud.io/api/project_badges/measure?project=MasterTutoriales_mt-correo-protegido&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=MasterTutoriales_mt-correo-protegido)
 [![Seguridad (SonarQube Cloud)](https://sonarcloud.io/api/project_badges/measure?project=MasterTutoriales_mt-correo-protegido&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=MasterTutoriales_mt-correo-protegido)
+[![Semgrep: análisis en cada commit](https://img.shields.io/badge/Semgrep-an%C3%A1lisis%20en%20cada%20commit-2D9C6F?logo=semgrep&logoColor=white)](https://semgrep.dev/)
 [![CodeQL](https://github.com/MasterTutoriales/mt-correo-protegido/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/MasterTutoriales/mt-correo-protegido/actions/workflows/github-code-scanning/codeql)
 [![Último cambio](https://img.shields.io/github/last-commit/MasterTutoriales/mt-correo-protegido)](https://github.com/MasterTutoriales/mt-correo-protegido/commits/main)
 
