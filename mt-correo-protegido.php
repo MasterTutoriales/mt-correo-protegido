@@ -1,9 +1,9 @@
 <?php
 /**
  * Plugin Name:       MT Correo Protegido
- * Plugin URI:        https://github.com/MasterTutoriales/mt-correo-protegido
+ * Plugin URI:        https://github.com/MasterTutoriales/mt-plugins
  * Description:       Muestra el correo de contacto solo después de una verificación de Cloudflare Turnstile comprobada en el servidor. Shortcode: [mt_correo]
- * Version:           2.2.2
+ * Version:           2.3.1
  * Requires at least: 6.3
  * Requires PHP:      7.4
  * Author:            Angel I. Matos Rivas
@@ -42,6 +42,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+define( 'MT_CORREO_VERSION', '2.3.1' );
 define( 'MT_CORREO_ACTION', 'mt_correo' );      // Acción de Turnstile: el token solo vale para este uso.
 define( 'MT_CORREO_RATE_MAX', 10 );             // Intentos máximos por dirección IP...
 define( 'MT_CORREO_RATE_WINDOW', 600 );         // ...en este número de segundos.
@@ -197,7 +198,7 @@ function mt_correo_render_settings() {
 		: 'Faltan claves válidas: el correo no se mostrará.';
 	?>
 	<div class="wrap">
-		<?php mt_correo_marca( 'MT Correo Protegido 2.2.2' ); ?>
+		<?php mt_correo_marca( 'MT Correo Protegido ' . MT_CORREO_VERSION ); ?>
 		<h1>MT Correo Protegido</h1>
 		<p>Escribe <code>[mt_correo]</code> en la página donde quieras mostrar el correo. El correo solo se envía al navegador después de que Cloudflare confirme la verificación.</p>
 		<p><strong>Claves de Turnstile:</strong> <?php echo esc_html( $estado ); ?> Se crean en el panel de Cloudflare › Turnstile, con el dominio del sitio.</p>
@@ -235,6 +236,8 @@ function mt_correo_render_settings() {
 			</table>
 			<?php submit_button(); ?>
 		</form>
+
+		<?php mt_correo_seccion_json(); ?>
 	</div>
 	<?php
 }
@@ -444,7 +447,7 @@ if ( ! function_exists( 'mt_correo_marca' ) ) {
 			</div>
 			<nav class="mt-marca__enlaces" aria-label="Enlaces de MasterTutoriales">
 				<a href="https://mastertutoriales.com/" target="_blank" rel="noopener">mastertutoriales.com</a>
-				<a href="https://github.com/MasterTutoriales/mt-correo-protegido" target="_blank" rel="noopener">GitHub</a>
+				<a href="https://github.com/MasterTutoriales/mt-plugins" target="_blank" rel="noopener">GitHub</a>
 			</nav>
 		</div>
 		<style>
@@ -465,10 +468,126 @@ add_filter(
 	function ( $enlaces, $archivo ) {
 		if ( plugin_basename( __FILE__ ) === $archivo ) {
 			$enlaces[] = '<a href="https://mastertutoriales.com/" target="_blank" rel="noopener">MasterTutoriales</a>';
-			$enlaces[] = '<a href="https://github.com/MasterTutoriales/mt-correo-protegido" target="_blank" rel="noopener">GitHub</a>';
+			$enlaces[] = '<a href="https://github.com/MasterTutoriales/mt-plugins" target="_blank" rel="noopener">GitHub</a>';
 		}
 		return $enlaces;
 	},
 	10,
 	2
 );
+
+/* -------------------------------------------------------------------------
+ * Exportar e importar los ajustes en un archivo JSON.
+ * ---------------------------------------------------------------------- */
+
+add_action( 'admin_post_mt_correo_exportar', 'mt_correo_exportar' );
+add_action( 'admin_post_mt_correo_importar', 'mt_correo_importar' );
+
+/** Descarga los ajustes del plugin como archivo JSON. */
+function mt_correo_exportar() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'No autorizado', 403 );
+	}
+	check_admin_referer( 'mt_correo_exportar' );
+	$datos = array(
+		'plugin'    => 'mt-correo-protegido',
+		'version'   => MT_CORREO_VERSION,
+		'exportado' => gmdate( 'c' ),
+		'sitio'     => (string) wp_parse_url( home_url(), PHP_URL_HOST ),
+		'ajustes'   => mt_correo_ajustes_exportables(),
+	);
+	nocache_headers();
+	header( 'Content-Type: application/json; charset=utf-8' );
+	header( 'Content-Disposition: attachment; filename="mt-correo-protegido-ajustes-' . gmdate( 'Y-m-d' ) . '.json"' );
+	header( 'X-Content-Type-Options: nosniff' );
+	echo wp_json_encode( $datos, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON descargado como archivo adjunto.
+	exit;
+}
+
+/** Lee un archivo JSON exportado por este plugin y aplica sus ajustes (siempre saneados). */
+function mt_correo_importar() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'No autorizado', 403 );
+	}
+	check_admin_referer( 'mt_correo_importar' );
+	$error   = '';
+	$archivo = isset( $_FILES['mt_correo_archivo'] ) && is_array( $_FILES['mt_correo_archivo'] ) ? $_FILES['mt_correo_archivo'] : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Solo se lee el archivo temporal; su contenido se valida abajo.
+	$tmp     = isset( $archivo['tmp_name'] ) ? (string) $archivo['tmp_name'] : '';
+
+	if ( '' === $tmp || ! isset( $archivo['error'] ) || UPLOAD_ERR_OK !== (int) $archivo['error'] || ! is_uploaded_file( $tmp ) ) {
+		$error = 'No se ha recibido ningún archivo.';
+	} elseif ( (int) $archivo['size'] > 1048576 ) {
+		$error = 'El archivo es demasiado grande (máximo 1 MB).';
+	} else {
+		$json = json_decode( (string) file_get_contents( $tmp ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Archivo temporal de la subida.
+		if ( ! is_array( $json ) || ! isset( $json['plugin'], $json['ajustes'] ) || ! is_array( $json['ajustes'] ) ) {
+			$error = 'El archivo no es una exportación válida de MT Correo Protegido.';
+		} elseif ( 'mt-correo-protegido' !== $json['plugin'] ) {
+			$error = 'Este archivo es de otro plugin (' . sanitize_key( (string) $json['plugin'] ) . '), no de MT Correo Protegido.';
+		} else {
+			$error = (string) mt_correo_ajustes_importar( $json['ajustes'] );
+		}
+	}
+
+	set_transient(
+		'mt_correo_json_aviso_' . get_current_user_id(),
+		'' === $error ? array( 'success', 'Ajustes importados. Revísalos antes de seguir.' ) : array( 'error', $error ),
+		120
+	);
+	wp_safe_redirect( admin_url( 'options-general.php?page=mt-correo' ) . '#mt_correo-json' );
+	exit;
+}
+
+/** Sección «Exportar e importar ajustes» de la pantalla de ajustes (fuera de otros formularios). */
+function mt_correo_seccion_json() {
+	$aviso = get_transient( 'mt_correo_json_aviso_' . get_current_user_id() );
+	delete_transient( 'mt_correo_json_aviso_' . get_current_user_id() );
+	?>
+	<h2 class="title" id="mt_correo-json">Exportar e importar ajustes</h2>
+	<?php if ( is_array( $aviso ) && 2 === count( $aviso ) ) : ?>
+		<div class="notice notice-<?php echo 'success' === $aviso[0] ? 'success' : 'error'; ?> inline"><p><?php echo esc_html( $aviso[1] ); ?></p></div>
+	<?php endif; ?>
+	<p>Guarda una copia de los ajustes en un archivo <code>.json</code> o cárgala en otro sitio. <strong>Por seguridad, el archivo no incluye el correo ni la Secret Key:</strong> después de importar, escríbelos a mano.</p>
+	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline-block;margin-right:16px">
+		<?php wp_nonce_field( 'mt_correo_exportar' ); ?>
+		<input type="hidden" name="action" value="mt_correo_exportar">
+		<button type="submit" class="button">Descargar ajustes (.json)</button>
+	</form>
+	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" enctype="multipart/form-data" style="display:inline-block" onsubmit="return confirm('Los ajustes actuales se sustituirán por los del archivo. ¿Seguir?');">
+		<?php wp_nonce_field( 'mt_correo_importar' ); ?>
+		<input type="hidden" name="action" value="mt_correo_importar">
+		<label for="mt_correo-archivo" class="screen-reader-text">Archivo de ajustes</label>
+		<input id="mt_correo-archivo" type="file" name="mt_correo_archivo" accept=".json,application/json" required>
+		<button type="submit" class="button">Importar</button>
+	</form>
+	<p class="description">Solo se aceptan archivos exportados por MT Correo Protegido (máximo 1 MB). Todo se vuelve a validar al importar, como si lo guardaras a mano.</p>
+	<?php
+}
+
+/** Ajustes que se exportan: nunca el correo ni la Secret Key. */
+function mt_correo_ajustes_exportables() {
+	return array(
+		'sitekey'      => (string) get_option( 'mt_correo_sitekey', '' ),
+		'borrar_datos' => (int) get_option( 'mt_correo_borrar_datos', 0 ),
+	);
+}
+
+/**
+ * Aplica los ajustes importados con los mismos filtros de register_setting().
+ * El correo y la Secret Key se ignoran aunque el archivo los traiga.
+ *
+ * @param array $datos Ajustes del archivo.
+ * @return string Error o ''.
+ */
+function mt_correo_ajustes_importar( $datos ) {
+	if ( ! has_filter( 'sanitize_option_mt_correo_sitekey' ) ) {
+		return 'No se han podido validar los ajustes: no se ha importado nada.';
+	}
+	if ( isset( $datos['sitekey'] ) && is_scalar( $datos['sitekey'] ) && '' !== trim( (string) $datos['sitekey'] ) ) {
+		update_option( 'mt_correo_sitekey', (string) $datos['sitekey'] );
+	}
+	if ( isset( $datos['borrar_datos'] ) ) {
+		update_option( 'mt_correo_borrar_datos', empty( $datos['borrar_datos'] ) ? 0 : 1 );
+	}
+	return '';
+}
