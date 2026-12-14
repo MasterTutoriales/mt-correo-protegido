@@ -11,15 +11,17 @@
 [![CodeQL](https://github.com/MasterTutoriales/mt-correo-protegido/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/MasterTutoriales/mt-correo-protegido/actions/workflows/github-code-scanning/codeql)
 [![Último cambio](https://img.shields.io/github/last-commit/MasterTutoriales/mt-correo-protegido)](https://github.com/MasterTutoriales/mt-correo-protegido/commits/main)
 
-Plugin de WordPress de [MasterTutoriales](https://mastertutoriales.com). Versión **2.3.1**.
+Plugin de WordPress de [MasterTutoriales](https://mastertutoriales.com). Versión **2.4.0**.
 
 Muestra el correo de contacto solo después de una verificación de Cloudflare Turnstile comprobada en el servidor. Shortcode `[mt_correo]`.
+
+Desde la 2.4.0, el correo y la Secret Key de Turnstile se guardan cifrados en la base de datos (libsodium, clave derivada de las claves de seguridad de WordPress con un contexto propio del plugin). La exportación en JSON nunca los incluye.
 
 Ajustes: **Ajustes › MT Correo Protegido**.
 
 ## Revisión de seguridad
 
-El código ha pasado las revisiones de seguridad y calidad (noviembre de 2026) sin problemas detectados:
+El código ha pasado las revisiones de seguridad y calidad de noviembre de 2026 (hasta la versión 2.3.1) sin problemas detectados:
 
 - [Plugin Check](https://wordpress.org/plugins/plugin-check/), la herramienta oficial del equipo de plugins de WordPress.org.
 - [JAZ-X Code Inspection](https://wordpress.org/plugins/jaz-x-code-inspection/), inspección estática del código.
@@ -41,7 +43,7 @@ gpg --import KEYS.asc
 gpg --fingerprint 1CDD55123BB2AF6FDF5DEF40984AFB5D59158993
 
 # 2. Comprueba la firma del .zip
-gpg --verify mt-correo-protegido-2.3.1.zip.asc mt-correo-protegido-2.3.1.zip
+gpg --verify mt-correo-protegido-2.4.0.zip.asc mt-correo-protegido-2.4.0.zip
 
 # 3. Comprueba las sumas de control (gpg verifica la firma y extrae la lista)
 gpg --output SHA256SUMS --decrypt SHA256SUMS.asc

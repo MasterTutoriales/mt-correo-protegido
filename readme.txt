@@ -3,7 +3,7 @@ Tags: email, turnstile, cloudflare, anti-spam, contact
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.3.1
+Stable tag: 2.4.0
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -46,6 +46,12 @@ To test it: open the contact page in a private window, view the page source and 
 By default, deleting the plugin keeps its settings for a future reinstall. To delete every trace, tick "Al eliminar el plugin, borrar todos sus datos" at the end of the settings page before deleting the plugin. This removes the email address, both Turnstile keys and the attempt counters. Deactivating or updating the plugin never deletes data.
 
 == Changelog ==
+
+= 2.4.0 =
+* The contact e-mail address and the Turnstile secret key are now stored encrypted in the database (libsodium secretbox, key derived with HKDF from the WordPress security keys in wp-config.php, with a context unique to this plugin). A database dump or export alone no longer reveals them.
+* The e-mail address is no longer autoloaded on every page.
+* Existing plain-text values are encrypted automatically the first time the new version runs; nothing has to be typed again.
+* If the WordPress security keys change, the plugin cannot read the stored values: it stops showing the address and the settings screen asks to type them again.
 
 = 2.3.1 =
 * Restored from the signed 2.2.2 release: full GPL-3.0-or-later notice, SPDX tags, Update URI: false and author; settings tables are no longer marked as layout tables (SonarQube Cloud: Web:S5258).

@@ -3,7 +3,7 @@
  * Plugin Name:       MT Correo Protegido
  * Plugin URI:        https://github.com/MasterTutoriales/mt-plugins
  * Description:       Muestra el correo de contacto solo después de una verificación de Cloudflare Turnstile comprobada en el servidor. Shortcode: [mt_correo]
- * Version:           2.3.1
+ * Version:           2.4.0
  * Requires at least: 6.3
  * Requires PHP:      7.4
  * Author:            Angel I. Matos Rivas
@@ -42,12 +42,124 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'MT_CORREO_VERSION', '2.3.1' );
+define( 'MT_CORREO_VERSION', '2.4.0' );
 define( 'MT_CORREO_ACTION', 'mt_correo' );      // Acción de Turnstile: el token solo vale para este uso.
 define( 'MT_CORREO_RATE_MAX', 10 );             // Intentos máximos por dirección IP...
 define( 'MT_CORREO_RATE_WINDOW', 600 );         // ...en este número de segundos.
 define( 'MT_CORREO_SITEVERIFY', 'https://challenges.cloudflare.com/turnstile/v0/siteverify' ); // phpcs:ignore PluginCheck.CodeAnalysis.Offloading.OffloadedContent -- Server-side Turnstile token check: it can only be done on Cloudflare's API (see readme, External services).
 define( 'MT_CORREO_KEY_PATTERN', '/^[A-Za-z0-9_\-]{10,120}$/' );
+define( 'MT_CORREO_CIFRADO', 'mtcp1:' );       // Prefijo de los valores cifrados en la base de datos.
+define( 'MT_CORREO_CRIPTO', 'mt_correo_cripto' ); // Versión del formato guardado (2 = correo y Secret Key cifrados).
+
+/* -------------------------------------------------------------------------
+ * Cifrado en reposo del correo y de la Secret Key
+ *
+ * Se usa libsodium (incluida en PHP y, si falta, en WordPress con sodium_compat).
+ * La clave se deriva de las claves de seguridad de wp-config.php (wp_salt) con
+ * HKDF y un contexto propio de este plugin: ningún otro plugin obtiene la misma.
+ * Protege si sale solo la base de datos (copia, exportación, lectura SQL); no
+ * protege frente a quien tenga a la vez los archivos y la base de datos.
+ * ---------------------------------------------------------------------- */
+
+/** Clave de 32 bytes para este plugin. */
+function mt_correo_clave_cifrado() {
+	return hash_hkdf( 'sha256', wp_salt( 'auth' ) . '|' . wp_salt( 'secure_auth' ), SODIUM_CRYPTO_SECRETBOX_KEYBYTES, 'mt-correo-protegido|ajustes|v1' );
+}
+
+/**
+ * Cifra un texto. Cadena vacía si no se puede cifrar (nunca se guarda en claro por error).
+ *
+ * @param string $texto Texto en claro.
+ * @return string Valor «mtcp1:…» o ''.
+ */
+function mt_correo_cifrar( $texto ) {
+	$texto = (string) $texto;
+	if ( '' === $texto ) {
+		return '';
+	}
+	try {
+		$nonce = random_bytes( SODIUM_CRYPTO_SECRETBOX_NONCEBYTES );
+		return MT_CORREO_CIFRADO . base64_encode( $nonce . sodium_crypto_secretbox( $texto, $nonce, mt_correo_clave_cifrado() ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Formato de almacenamiento, no ofuscación.
+	} catch ( Exception $e ) {
+		return '';
+	}
+}
+
+/** ¿El valor guardado tiene el formato cifrado de este plugin? */
+function mt_correo_es_cifrado( $valor ) {
+	return is_string( $valor ) && 0 === strpos( $valor, MT_CORREO_CIFRADO );
+}
+
+/**
+ * Descifra un valor guardado.
+ *
+ * @param string $valor Valor de la base de datos.
+ * @return string|null Texto en claro; '' si está vacío; null si no se puede descifrar.
+ */
+function mt_correo_descifrar( $valor ) {
+	$valor = (string) $valor;
+	if ( '' === $valor ) {
+		return '';
+	}
+	if ( ! mt_correo_es_cifrado( $valor ) ) {
+		return $valor; // Formato anterior a la 2.4.0: se migra en el primer arranque.
+	}
+	$raw = base64_decode( substr( $valor, strlen( MT_CORREO_CIFRADO ) ), true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Formato de almacenamiento, no ofuscación.
+	if ( false === $raw || strlen( $raw ) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES + SODIUM_CRYPTO_SECRETBOX_MACBYTES ) {
+		return null;
+	}
+	try {
+		$plano = sodium_crypto_secretbox_open( substr( $raw, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES ), substr( $raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES ), mt_correo_clave_cifrado() );
+	} catch ( Exception $e ) {
+		return null;
+	}
+	return false === $plano ? null : $plano;
+}
+
+/** Valor descifrado de una opción ('' si está vacía o no se puede leer). */
+function mt_correo_opcion_cifrada( $nombre ) {
+	$plano = mt_correo_descifrar( (string) get_option( $nombre, '' ) );
+	return null === $plano ? '' : $plano;
+}
+
+/** ¿Hay un valor guardado que ya no se puede descifrar (claves de wp-config.php cambiadas)? */
+function mt_correo_hay_ilegibles() {
+	foreach ( array( 'mt_correo_email', 'mt_correo_secret' ) as $nombre ) {
+		if ( null === mt_correo_descifrar( (string) get_option( $nombre, '' ) ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Migración de la 2.3.x: cifra el correo y la Secret Key guardados en claro y
+ * deja el correo fuera de la carga automática. Se ejecuta una sola vez.
+ */
+function mt_correo_migrar() {
+	if ( 2 <= (int) get_option( MT_CORREO_CRIPTO, 0 ) ) {
+		return;
+	}
+	foreach ( array( 'mt_correo_email', 'mt_correo_secret' ) as $nombre ) {
+		$valor = get_option( $nombre, null );
+		if ( null === $valor ) {
+			continue;
+		}
+		$valor = (string) $valor;
+		if ( '' !== $valor && ! mt_correo_es_cifrado( $valor ) ) {
+			$cifrado = mt_correo_cifrar( $valor );
+			if ( '' === $cifrado ) {
+				return; // Sin cifrado disponible: se deja todo como está y se reintenta.
+			}
+			$valor = $cifrado;
+		}
+		// Borrar y volver a crear: así la opción queda con autoload = no.
+		delete_option( $nombre );
+		add_option( $nombre, $valor, '', false );
+	}
+	update_option( MT_CORREO_CRIPTO, 2 );
+}
+add_action( 'init', 'mt_correo_migrar', 1 );
 
 /* -------------------------------------------------------------------------
  * Datos de configuración
@@ -57,7 +169,7 @@ define( 'MT_CORREO_KEY_PATTERN', '/^[A-Za-z0-9_\-]{10,120}$/' );
  * Correo configurado, validado. Cadena vacía si no hay un correo válido.
  */
 function mt_correo_get_email() {
-	$email = sanitize_email( (string) get_option( 'mt_correo_email', '' ) );
+	$email = sanitize_email( mt_correo_opcion_cifrada( 'mt_correo_email' ) );
 	return is_email( $email ) ? $email : '';
 }
 
@@ -69,7 +181,7 @@ function mt_correo_get_email() {
  */
 function mt_correo_get_keys() {
 	$site   = trim( (string) get_option( 'mt_correo_sitekey', '' ) );
-	$secret = trim( (string) get_option( 'mt_correo_secret', '' ) );
+	$secret = trim( mt_correo_opcion_cifrada( 'mt_correo_secret' ) );
 
 	if ( ! preg_match( MT_CORREO_KEY_PATTERN, $site ) || ! preg_match( MT_CORREO_KEY_PATTERN, $secret ) ) {
 		return array(
@@ -89,11 +201,15 @@ function mt_correo_get_keys() {
  * ---------------------------------------------------------------------- */
 
 function mt_correo_activate() {
-	// La clave secreta no se carga automáticamente en cada página.
-	add_option( 'mt_correo_email', '' );
+	// El correo y la clave secreta no se cargan automáticamente en cada página.
+	$nuevo = false === get_option( 'mt_correo_email', false ) && false === get_option( 'mt_correo_secret', false );
+	add_option( 'mt_correo_email', '', '', false );
 	add_option( 'mt_correo_sitekey', '' );
 	add_option( 'mt_correo_secret', '', '', false );
 	add_option( 'mt_correo_borrar_datos', 0, '', false );
+	if ( $nuevo ) {
+		add_option( MT_CORREO_CRIPTO, 2 );
+	}
 }
 register_activation_hook( __FILE__, 'mt_correo_activate' );
 
@@ -104,12 +220,24 @@ register_activation_hook( __FILE__, 'mt_correo_activate' );
  * ---------------------------------------------------------------------- */
 
 function mt_correo_sanitize_email_option( $value ) {
+	// Un valor ya cifrado (migración, add_option) se guarda tal cual si se puede leer.
+	if ( mt_correo_es_cifrado( $value ) ) {
+		return null !== mt_correo_descifrar( $value ) ? (string) $value : (string) get_option( 'mt_correo_email', '' );
+	}
 	$value = sanitize_email( trim( (string) $value ) );
 	if ( '' !== $value && ! is_email( $value ) ) {
 		add_settings_error( 'mt_correo', 'mt_correo_email', 'El correo no es válido.' );
 		return (string) get_option( 'mt_correo_email', '' );
 	}
-	return $value;
+	if ( '' === $value ) {
+		return '';
+	}
+	$cifrado = mt_correo_cifrar( $value );
+	if ( '' === $cifrado ) {
+		add_settings_error( 'mt_correo', 'mt_correo_email', 'No se ha podido cifrar el correo: no se ha guardado.' );
+		return (string) get_option( 'mt_correo_email', '' );
+	}
+	return $cifrado;
 }
 
 function mt_correo_sanitize_sitekey_option( $value ) {
@@ -122,8 +250,11 @@ function mt_correo_sanitize_sitekey_option( $value ) {
 }
 
 function mt_correo_sanitize_secret_option( $value ) {
+	$old = (string) get_option( 'mt_correo_secret', '' );
+	if ( mt_correo_es_cifrado( $value ) ) {
+		return null !== mt_correo_descifrar( $value ) ? (string) $value : $old;
+	}
 	$value = trim( (string) $value );
-	$old   = (string) get_option( 'mt_correo_secret', '' );
 	if ( '' === $value ) {
 		return $old; // Campo vacío: se conserva la clave guardada.
 	}
@@ -131,7 +262,12 @@ function mt_correo_sanitize_secret_option( $value ) {
 		add_settings_error( 'mt_correo', 'mt_correo_secret', 'La Secret Key no tiene un formato válido.' );
 		return $old;
 	}
-	return $value;
+	$cifrado = mt_correo_cifrar( $value );
+	if ( '' === $cifrado ) {
+		add_settings_error( 'mt_correo', 'mt_correo_secret', 'No se ha podido cifrar la Secret Key: no se ha guardado.' );
+		return $old;
+	}
+	return $cifrado;
 }
 
 function mt_correo_sanitize_checkbox( $value ) {
@@ -193,6 +329,7 @@ function mt_correo_render_settings() {
 	}
 	$keys       = mt_correo_get_keys();
 	$has_secret = '' !== trim( (string) get_option( 'mt_correo_secret', '' ) );
+	$ilegibles  = mt_correo_hay_ilegibles();
 	$estado     = '' !== $keys['site']
 		? 'Claves válidas guardadas.'
 		: 'Faltan claves válidas: el correo no se mostrará.';
@@ -200,6 +337,9 @@ function mt_correo_render_settings() {
 	<div class="wrap">
 		<?php mt_correo_marca( 'MT Correo Protegido ' . MT_CORREO_VERSION ); ?>
 		<h1>MT Correo Protegido</h1>
+		<?php if ( $ilegibles ) : ?>
+			<div class="notice notice-error inline"><p><strong>No se puede leer el correo o la Secret Key guardados.</strong> Probablemente han cambiado las claves de seguridad de WordPress (wp-config.php). Vuelve a escribir el correo y la Secret Key y guarda: hasta entonces el correo no se mostrará.</p></div>
+		<?php endif; ?>
 		<p>Escribe <code>[mt_correo]</code> en la página donde quieras mostrar el correo. El correo solo se envía al navegador después de que Cloudflare confirme la verificación.</p>
 		<p><strong>Claves de Turnstile:</strong> <?php echo esc_html( $estado ); ?> Se crean en el panel de Cloudflare › Turnstile, con el dominio del sitio.</p>
 		<form method="post" action="options.php">
@@ -207,7 +347,8 @@ function mt_correo_render_settings() {
 			<table class="form-table">
 				<tr>
 					<th scope="row"><label for="mt_correo_email">Correo que se mostrará</label></th>
-					<td><input type="email" class="regular-text" id="mt_correo_email" name="mt_correo_email" value="<?php echo esc_attr( (string) get_option( 'mt_correo_email', '' ) ); ?>" autocomplete="off"></td>
+					<td><input type="email" class="regular-text" id="mt_correo_email" name="mt_correo_email" value="<?php echo esc_attr( mt_correo_opcion_cifrada( 'mt_correo_email' ) ); ?>" autocomplete="off">
+						<p class="description">Se guarda cifrado en la base de datos.</p></td>
 				</tr>
 				<tr>
 					<th scope="row"><label for="mt_correo_sitekey">Site Key</label></th>
@@ -220,7 +361,7 @@ function mt_correo_render_settings() {
 					<th scope="row"><label for="mt_correo_secret">Secret Key</label></th>
 					<td>
 						<input type="password" class="regular-text" id="mt_correo_secret" name="mt_correo_secret" value="" autocomplete="new-password">
-						<p class="description"><?php echo esc_html( $has_secret ? 'Hay una clave guardada. Escribe una nueva solo si quieres cambiarla.' : 'No hay ninguna clave propia guardada.' ); ?> Nunca se muestra en pantalla.</p>
+						<p class="description"><?php echo esc_html( $has_secret ? 'Hay una clave guardada. Escribe una nueva solo si quieres cambiarla.' : 'No hay ninguna clave propia guardada.' ); ?> Se guarda cifrada y nunca se muestra en pantalla.</p>
 					</td>
 				</tr>
 			</table>

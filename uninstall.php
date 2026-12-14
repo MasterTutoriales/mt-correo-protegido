@@ -21,6 +21,7 @@ delete_option( 'mt_correo_email' );
 delete_option( 'mt_correo_sitekey' );
 delete_option( 'mt_correo_secret' );
 delete_option( 'mt_correo_borrar_datos' );
+delete_option( 'mt_correo_cripto' );
 
 // Contadores del límite de intentos (transients «mt_correo_rl_*»).
 global $wpdb;
